@@ -8,7 +8,7 @@ metadata:
 spec:
   description: Platform components; may change anything in the cluster
   sourceRepos:
-    - https://github.com/codeddamian/paved-road-gitops.git
+    - https://github.com/codeddamian/paved-roads.git
   destinations:
     - server: https://kubernetes.default.svc
       namespace: "*"
@@ -26,7 +26,7 @@ metadata:
 spec:
   description: Application teams; their own namespaces only
   sourceRepos:
-    - https://github.com/codeddamian/paved-road-gitops.git
+    - https://github.com/codeddamian/paved-roads.git
   destinations:
     - server: https://kubernetes.default.svc
       namespace: hello

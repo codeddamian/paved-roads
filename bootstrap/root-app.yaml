@@ -8,7 +8,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/codeddamian/paved-road-gitops.git
+    repoURL: https://github.com/codeddamian/paved-roads.git
     targetRevision: main                       # follow the main branch
     path: clusters/kind-local                  # deploy what's in this folder
     directory:

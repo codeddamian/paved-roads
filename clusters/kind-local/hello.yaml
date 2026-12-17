@@ -8,7 +8,7 @@ metadata:
 spec:
   project: tenants
   source:
-    repoURL: https://github.com/codeddamian/paved-road-gitops.git
+    repoURL: https://github.com/codeddamian/paved-roads.git
     targetRevision: main
     path: apps/hello
   destination:

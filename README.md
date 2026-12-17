@@ -1,4 +1,4 @@
-# paved-road-gitops
+# paved-roads
 
 GitOps source of truth for **Paved Road**, an internal developer platform.
 Argo CD monitors this repo's `main` branch and keeps the cluster in sync with it.
