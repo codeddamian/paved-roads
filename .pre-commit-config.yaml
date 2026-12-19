@@ -1,0 +1,39 @@
+# Checks that run on every `git commit` (install once per clone: `pre-commit install`).
+# Run on all files by hand: `pre-commit run --all-files`
+repos:
+  # Basic hygiene
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+        args: [--allow-multiple-documents]   # projects.yaml holds 2 objects
+      - id: check-added-large-files          # stop accidental big files (default 500 KB)
+        args: [--maxkb=1024]                 # screenshots are allowed up to 1 MB
+      - id: check-merge-conflict
+      - id: detect-private-key
+
+  # YAML style (rules in .yamllint.yaml)
+  - repo: https://github.com/adrienverge/yamllint
+    rev: v1.37.1   # 1.38 needs Python 3.10+; macOS ships 3.9
+    hooks:
+      - id: yamllint
+
+  # Tools installed as binaries by scripts/install-tools.sh (no Homebrew on this Mac)
+  - repo: local
+    hooks:
+      - id: kubeconform
+        name: kubeconform (valid Kubernetes objects?)
+        language: system
+        entry: >-
+          kubeconform -strict -summary -ignore-missing-schemas
+          -schema-location default
+          -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+        files: ^(apps|platform|clusters|bootstrap)/.*\.ya?ml$
+        exclude: ^clusters/kind-local/kind-config\.yaml$   # kind's own file, not a Kubernetes object
+      - id: gitleaks
+        name: gitleaks (no secrets committed)
+        language: system
+        entry: gitleaks git --pre-commit --redact --staged --verbose
+        pass_filenames: false
