@@ -4,11 +4,12 @@ metadata:
   name: platform
   namespace: argocd
   annotations:
-    argocd.argoproj.io/sync-wave: "-1"          # create before the apps that use it
+    argocd.argoproj.io/sync-wave: "-1" # create before the apps that use it
 spec:
   description: Platform components; may change anything in the cluster
   sourceRepos:
     - https://github.com/codeddamian/paved-roads.git
+    - docker.io/envoyproxy
   destinations:
     - server: https://kubernetes.default.svc
       namespace: "*"
@@ -33,10 +34,12 @@ spec:
     - server: https://kubernetes.default.svc
       namespace: "team-*"
   # no clusterResourceWhitelist = NO cluster-scoped resources (ClusterRole, Namespace, CRD…)
-  namespaceResourceBlacklist:                   # teams can't change their own limits/isolation
+  namespaceResourceBlacklist: # teams can't change their own limits/isolation
     - group: ""
       kind: ResourceQuota
     - group: ""
       kind: LimitRange
     - group: networking.k8s.io
       kind: NetworkPolicy
+    - group: gateway.networking.k8s.io
+      kind: Gateway

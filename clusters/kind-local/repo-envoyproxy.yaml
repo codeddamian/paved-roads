@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: repo-envoyproxy
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: repository   # this label is what makes Argo CD read it
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"            # exists before the app that pulls the chart
+stringData:
+  name: envoyproxy
+  type: helm
+  url: docker.io/envoyproxy                       # no oci:// prefix here
+  enableOCI: "true"
