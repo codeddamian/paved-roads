@@ -10,6 +10,23 @@ Argo CD monitors this repo's `main` branch and keeps the cluster in sync with it
 - `apps/`: application manifests (e.g. `hello`, which runs non-root with resource limits and probes).
 - `platform/gateway/`: the shared entry point (Gateway API with Envoy Gateway; see [Traffic](#traffic-gateway-api-with-envoy-gateway)).
 - `main` is protected: every change goes through a pull request; no force-push or deletion.
+- Every commit is checked locally first (see [Commit checks](#commit-checks-pre-commit)).
+
+## Commit checks (pre-commit)
+`main` is deployed automatically, so mistakes are cheapest to catch **before** they are committed. [pre-commit](https://pre-commit.com/) runs these checks on every `git commit` ([`.pre-commit-config.yaml`](.pre-commit-config.yaml)); if one fails, the commit is stopped.
+
+| Check | Protects against | Example it stops |
+|---|---|---|
+| `gitleaks` | **Leaked secrets** (this repo is public) | an AWS access key or API token in a file |
+| `detect-private-key` | **Leaked private keys** | an SSH or TLS private key |
+| `kubeconform` | **Invalid Kubernetes objects**, validated against the official schemas plus CRD schemas (Gateway API, Argo CD, Envoy Gateway) | `contianers:` instead of `containers:` |
+| `yamllint` ([rules](.yamllint.yaml)) | Badly formatted YAML, duplicate keys | the same key twice (YAML silently keeps the last one) |
+| `check-yaml` | Files that aren't valid YAML | a tab or an unclosed quote |
+| `check-merge-conflict` | Unresolved merge conflicts | leftover `<<<<<<<` markers |
+| `check-added-large-files` | Files over 1 MB | an accidental video or archive |
+| `trailing-whitespace`, `end-of-file-fixer` | Noisy diffs (these fix the file automatically) | spaces at line ends, missing final newline |
+
+Tested: a deliberate `contianers` typo and a fake AWS key were both blocked. Set-up per clone: `pip3 install --user pre-commit`, then `pre-commit install`; run everything by hand with `pre-commit run --all-files`. Local hooks can be skipped with `--no-verify`, so the same checks will also run in CI as a required status check (Phase 5).
 
 ## Proof: drift is repaired automatically
 Scaling `hello` to 0 by the admin  hand, Argo CD's self-heal restores the 3 replicas defined in git within secs:
