@@ -1,0 +1,10 @@
+extends: default
+rules:
+  line-length: disable          # long URLs and comments are fine
+  document-start: disable       # no `---` needed at the top of each file
+  comments:
+    min-spaces-from-content: 1  # allow `value # comment`
+  indentation:
+    indent-sequences: consistent
+  truthy:
+    check-keys: false           # GitHub Actions uses `on:` as a key
