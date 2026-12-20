@@ -9,6 +9,7 @@ Argo CD monitors this repo's `main` branch and keeps the cluster in sync with it
 - `clusters/kind-local/projects.yaml`: Argo CD AppProjects `platform` and `tenants` (see [Multi-tenancy](#multi-tenancy-argo-cd-appprojects)).
 - `apps/`: application manifests (e.g. `hello`, which runs non-root with resource limits and probes).
 - `platform/gateway/`: the shared entry point (Gateway API with Envoy Gateway; see [Traffic](#traffic-gateway-api-with-envoy-gateway)).
+- `platform/cert-manager/`: the certificate issuers, our private CA (see [HTTPS](#https-cert-manager-with-a-private-ca)).
 - `main` is protected: every change goes through a pull request; no force-push or deletion.
 - Every commit is checked locally first (see [Commit checks](#commit-checks-pre-commit)).
 
@@ -65,7 +66,7 @@ Apps inside the cluster are reachable from outside through the [Gateway API](htt
 | Object | Owner | Purpose | File |
 |---|---|---|---|
 | `GatewayClass` `envoy` | Platform | Gateway class is run by Envoy Gateway | [`platform/gateway/gatewayclass.yaml`](platform/gateway/gatewayclass.yaml) |
-| `Gateway` `shared` | Platform | Listens on port 80; accepts routes only from namespaces labelled `paved-road/tenant` | [`platform/gateway/gateway.yaml`](platform/gateway/gateway.yaml) |
+| `Gateway` `shared` | Platform | Listens on port 80 (HTTP) and 443 (HTTPS, certificate from cert-manager); accepts routes only from namespaces labelled `paved-road/tenant` | [`platform/gateway/gateway.yaml`](platform/gateway/gateway.yaml) |
 | `HTTPRoute` `hello` | Team | `hello.localhost` → Service `hello` | [`apps/hello/httproute.yaml`](apps/hello/httproute.yaml) |
 
 - **Installed by Argo CD:** the Helm chart `gateway-helm` v1.10.1 (OCI, pinned) in project `platform` ([`clusters/kind-local/envoy-gateway.yaml`](clusters/kind-local/envoy-gateway.yaml)). Its CRDs are larger than the 256 KB client-side apply limit, so the app uses `ServerSideApply=true`.
@@ -106,12 +107,52 @@ The Gateway was never created (`kubectl get gateway -n hello` → `No resources 
 
 ![Gateway escape test: Argo CD error detail](docs/images/gateway-escape-test-error.png)
 
+## HTTPS: cert-manager with a private CA
+**The problem.** After the Gateway, `hello.localhost` worked, but over plain HTTP: anything between the browser and the cluster could read or change the traffic. HTTPS needs certificates, and certificates expire. Issuing and renewing them by hand is how teams end up with a 2 a.m. outage ("the cert expired") or private keys passed around in chat and Git.
+
+**The decision.** Make HTTPS a platform feature, not a team chore. [cert-manager](https://cert-manager.io/) issues, stores and renews every certificate automatically. The platform owns the issuers; teams never see a private key.
+
+**How it's built.**
+
+| Piece | What it does | File |
+|---|---|---|
+| cert-manager | Helm chart `v1.21.4` from `charts.jetstack.io` (pinned; the brand-new `v1.22.0` was 2 days old), project `platform`, Gateway API support on, CRDs installed by the chart and kept if the app is deleted | [`clusters/kind-local/cert-manager.yaml`](clusters/kind-local/cert-manager.yaml) |
+| `selfsigned` ClusterIssuer | Used once, to create our own certificate authority | [`platform/cert-manager/selfsigned-issuer.yaml`](platform/cert-manager/selfsigned-issuer.yaml) |
+| CA certificate "Paved Road Local CA" | Our private CA (1 year, renewed automatically) | [`platform/cert-manager/ca-certificate.yaml`](platform/cert-manager/ca-certificate.yaml) |
+| `paved-road-ca` ClusterIssuer | The issuer every certificate comes from | [`platform/cert-manager/ca-issuer.yaml`](platform/cert-manager/ca-issuer.yaml) |
+| Issuers app | Sync wave `1` with retries, so the issuers wait until cert-manager's webhook is ready | [`clusters/kind-local/cert-manager-config.yaml`](clusters/kind-local/cert-manager-config.yaml) |
+| Gateway `shared` | New `https` listener on 443 for `hello.localhost` (TLS terminated at the Gateway, same tenants-only rule as port 80) + one annotation: `cert-manager.io/cluster-issuer: paved-road-ca` | [`platform/gateway/gateway.yaml`](platform/gateway/gateway.yaml) |
+
+That one annotation is the self-service part: cert-manager reads the Gateway's HTTPS listeners and creates the certificate for each hostname by itself. The `hello` team changed one line (its route no longer pins itself to the HTTP listener, so it is served on both ports) and never touched a certificate.
+
+**Security choices.**
+- Private keys live only in Kubernetes Secrets created by cert-manager; nothing secret is in Git (pre-commit runs `detect-private-key` and `gitleaks` on every commit).
+- The local CA is deliberately **not** added to the Mac's trust store: anyone with cluster access could otherwise mint certificates the Mac trusts. Tests pass the CA explicitly instead (`curl --cacert`).
+- Same design on EKS: only the issuer changes, to Let's Encrypt with the DNS-01 challenge through Route 53.
+
+### Proof: certificates issued and HTTPS verified
+Both apps are installed by Argo CD in project `platform` and are `Healthy` / `Synced`:
+
+![cert-manager apps in Argo CD](docs/images/cert-manager-argocd-apps.png)
+
+Both issuers are ready, and cert-manager created both certificates (the CA and `hello-localhost-tls` for the Gateway) by itself:
+
+![ClusterIssuers and Certificates READY True](docs/images/cert-manager-issuers-certificates.png)
+
+The certificate the Gateway serves for `hello.localhost` is signed by "Paved Road Local CA" and valid for 90 days (20 Dec 2026 → 20 Mar 2027). cert-manager renews it about 30 days before it expires:
+
+![Served certificate: issuer and validity](docs/images/cert-manager-served-certificate.png)
+
+`curl` verifies the certificate against our CA (no `-k`) and gets `HTTPS 200`. Without the CA, curl refuses the connection, as it should for an unknown signer:
+
+![curl over HTTPS returns 200](docs/images/cert-manager-https-curl.png)
+
 ## Project status
 | Phase | Topic | Status |
 |---|---|---|
 | 3 | GitOps bootstrap with Argo CD (app-of-apps, self-heal, AppProjects) | Done on kind |
-| 4 | Core platform add-ons: Gateway API (Envoy Gateway) | Done on kind |
-| 4 | Core platform add-ons: cert-manager, External Secrets | Next |
+| 4 | Core platform add-ons: Gateway API (Envoy Gateway), cert-manager (HTTPS) | Done on kind |
+| 4 | Core platform add-ons: External Secrets | Next |
 | 5+ | Sample services + CI, policy, observability, progressive delivery, Backstage | Planned |
 
 ## Decisions
