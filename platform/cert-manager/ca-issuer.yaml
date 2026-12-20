@@ -1,0 +1,9 @@
+# Step 3: the issuer everyone uses. It signs certificates with our local CA.
+# On EKS this is replaced by a Let's Encrypt (ACME) ClusterIssuer; nothing else changes.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: paved-road-ca
+spec:
+  ca:
+    secretName: paved-road-ca

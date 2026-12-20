@@ -10,6 +10,7 @@ spec:
   sourceRepos:
     - https://github.com/codeddamian/paved-roads.git
     - docker.io/envoyproxy
+    - https://charts.jetstack.io
   destinations:
     - server: https://kubernetes.default.svc
       namespace: "*"
