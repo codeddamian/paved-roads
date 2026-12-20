@@ -3,12 +3,30 @@ kind: Gateway
 metadata:
   name: shared
   namespace: envoy-gateway-system
+  annotations:
+    cert-manager.io/cluster-issuer: paved-road-ca
 spec:
   gatewayClassName: envoy
   listeners:
     - name: http
       protocol: HTTP
       port: 80
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchExpressions:
+              - key: paved-road/tenant
+                operator: Exists
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: hello.localhost
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: hello-localhost-tls
       allowedRoutes:
         namespaces:
           from: Selector

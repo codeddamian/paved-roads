@@ -6,7 +6,6 @@ spec:
   parentRefs:
     - name: shared
       namespace: envoy-gateway-system
-      sectionName: http
   hostnames:
     - hello.localhost
   rules:

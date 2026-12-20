@@ -1,0 +1,31 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cert-manager
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  source:
+    repoURL: https://charts.jetstack.io       # classic Helm repo: no repository Secret needed
+    chart: cert-manager
+    targetRevision: v1.21.4                   # pinned; latest patch of the 1.21 line
+    helm:
+      valuesObject:
+        crds:
+          enabled: true                       # install the CRDs with the chart (off by default)
+          keep: true                          # deleting the app never deletes the CRDs (and every certificate with them)
+        config:
+          gatewayAPI:
+            enabled: true                     # watch Gateways and create their certificates
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

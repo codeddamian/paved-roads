@@ -1,0 +1,18 @@
+# Step 2: our own local certificate authority (CA), valid 1 year, renewed automatically.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: paved-road-ca
+  namespace: cert-manager          # a ClusterIssuer reads its CA secret from this namespace
+spec:
+  isCA: true
+  commonName: Paved Road Local CA
+  secretName: paved-road-ca
+  duration: 8760h                  # 1 year
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: selfsigned
