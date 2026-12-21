@@ -11,6 +11,7 @@ spec:
     - https://github.com/codeddamian/paved-roads.git
     - docker.io/envoyproxy
     - https://charts.jetstack.io
+    - https://charts.external-secrets.io
   destinations:
     - server: https://kubernetes.default.svc
       namespace: "*"
