@@ -34,3 +34,19 @@ spec:
             matchExpressions:
               - key: paved-road/tenant
                 operator: Exists
+    - name: https-shop
+      protocol: HTTPS
+      port: 443
+      hostname: shop.localhost
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: shop-localhost-tls   # created by cert-manager from the annotation above
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchExpressions:
+              - key: paved-road/tenant
+                operator: Exists

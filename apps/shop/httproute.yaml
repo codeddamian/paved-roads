@@ -1,0 +1,19 @@
+# Only orders is reachable from outside; payments stays internal (no route).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: shop
+spec:
+  parentRefs:
+    - name: shared
+      namespace: envoy-gateway-system
+  hostnames:
+    - shop.localhost
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: orders
+          port: 80
