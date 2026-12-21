@@ -10,6 +10,7 @@ Argo CD monitors this repo's `main` branch and keeps the cluster in sync with it
 - `apps/`: application manifests (e.g. `hello`, which runs non-root with resource limits and probes).
 - `platform/gateway/`: the shared entry point (Gateway API with Envoy Gateway; see [Traffic](#traffic-gateway-api-with-envoy-gateway)).
 - `platform/cert-manager/`: the certificate issuers, our private CA (see [HTTPS](#https-cert-manager-with-a-private-ca)).
+- `platform/secrets/`: the secret vault namespace, ESO's read-only identity and the shared secret store (see [Secrets](#secrets-external-secrets-operator-with-a-vault-namespace)).
 - `main` is protected: every change goes through a pull request; no force-push or deletion.
 - Every commit is checked locally first (see [Commit checks](#commit-checks-pre-commit)).
 
@@ -147,12 +148,56 @@ The certificate the Gateway serves for `hello.localhost` is signed by "Paved Roa
 
 ![curl over HTTPS returns 200](docs/images/cert-manager-https-curl.png)
 
+## Secrets: External Secrets Operator with a vault namespace
+**The problem.** Apps need secrets (database passwords, API keys). This repo is public and Git never forgets, so a secret committed here is leaked for good, even if it's deleted later. The pre-commit hooks (`detect-private-key`, `gitleaks`) already block that. Apps still need their secrets, though, so they have to arrive some other way.
+
+**The decision.** Secrets never go through Git, not even encrypted. The real value lives in a secret store. Git only holds a *reference* ("give me `greeting` from `hello-demo`"). The [External Secrets Operator](https://external-secrets.io/) (ESO) copies the value from the store into a normal Kubernetes Secret in the app's namespace and keeps it up to date. On EKS the store will be AWS Secrets Manager. On kind, a locked namespace plays that part. ESO's "fake" provider was the other option, but it keeps the values in its own config (so in Git) and skips the parts that break in real life: login, permissions and rotation.
+
+**How it's built.**
+
+| Piece | Owner | What it does | File |
+|---|---|---|---|
+| External Secrets Operator | Platform | Helm chart `2.15.0` from `charts.external-secrets.io` (pinned: `3.0.0` was a 2-day-old major release). Some CRDs are ~800 KB, so the app uses `ServerSideApply=true` | [`clusters/kind-local/external-secrets.yaml`](clusters/kind-local/external-secrets.yaml) |
+| Namespace `secret-vault` | Platform | The safe. No `paved-road/tenant` label, so tenant apps can't deploy into it. `Prune=false`, so deleting the file can't delete the safe and everything in it | [`platform/secrets/vault-namespace.yaml`](platform/secrets/vault-namespace.yaml) |
+| ServiceAccount + Role `vault-reader` | Platform | ESO's identity: `get`/`list`/`watch` secrets, only in `secret-vault` (least privilege) | [`platform/secrets/vault-reader-rbac.yaml`](platform/secrets/vault-reader-rbac.yaml) |
+| ClusterSecretStore `vault` | Platform | Where to read from and how to log in. `conditions` let only namespaces labelled `paved-road/tenant` use it | [`platform/secrets/cluster-secret-store.yaml`](platform/secrets/cluster-secret-store.yaml) |
+| Store app | Platform | Sync wave `1` with retries, so the store waits for ESO's CRDs and webhook | [`clusters/kind-local/secrets-config.yaml`](clusters/kind-local/secrets-config.yaml) |
+| ExternalSecret `hello-config` | Team | The request: copy `greeting` from `hello-demo` into Secret `hello-config`, re-checked every minute | [`apps/hello/externalsecret.yaml`](apps/hello/externalsecret.yaml) |
+| Deployment `hello` | Team | Reads it as the env var `GREETING` | [`apps/hello/deployment.yaml`](apps/hello/deployment.yaml) |
+
+It shipped as two PRs: the platform part first (ESO, safe, store), then `hello`'s request. That way the ExternalSecret could never sync before ESO's CRDs existed. The value itself was put into the safe by hand, outside Git, the way an admin or Terraform fills AWS Secrets Manager.
+
+### Proof: ESO is running and the store is valid
+ESO's three pods (controller, webhook, cert-controller) are running:
+
+![ESO pods running](docs/images/eso-pods.png)
+
+The store `vault` is `Valid` / `Ready`. The `kubectl auth can-i` checks show least privilege in action: ESO's identity **can** read the safe, **can't** write to it, and **can't** read secrets in other namespaces. The `hello` app **can't** open the safe directly; it only gets what its ExternalSecret asks for. (`CAPABILITIES ReadWrite` is what the provider type supports; the RBAC above is what limits it to reading. The `ubectl` line is a typo, rerun right after.)
+
+![Store valid and RBAC checks](docs/images/eso-store-and-key-card.png)
+
+### Proof: the secret reaches the app, and rotation needs no commit
+The ExternalSecret is `SecretSynced` / `Ready` and the pod sees the value. Then the value in the safe is changed to `Rotated again!`, with no Git commit. Within the 1-minute refresh, ESO updated `hello-config` by itself. A rolling restart (zero downtime) let the pods read the new env var:
+
+![Rotation without a Git commit](docs/images/eso-rotation.png)
+
+Here the rotation was triggered by hand, to test the delivery path. In production AWS Secrets Manager rotates on a schedule, and a reloader (or a file mount) removes the manual restart.
+
+### Proof: a non-tenant namespace can't take secrets
+A temporary ExternalSecret in `default` (no tenant label) asks the same store for the same secret. The store's `conditions` refuse it: `SecretSyncedError`, `READY False`. The Secret `stolen` was never created, and the test was deleted afterwards.
+
+![Steal test refused](docs/images/eso-steal-test.png)
+
+**Honest limits (and the production answer).**
+- ESO moves secrets; it doesn't encrypt them. On kind the copy is a Kubernetes Secret (base64, not encrypted at rest), protected by RBAC only. On EKS: KMS-encrypted Secrets Manager as the source, KMS envelope encryption in etcd, and every read logged in CloudTrail. For the most sensitive apps, the Secrets Store CSI driver keeps values out of etcd entirely.
+- The shared store lets any tenant ask for any key in the safe. Next step: per-team stores or key prefixes enforced with Kyverno (Phase 6), and per-team IAM paths on EKS.
+
 ## Project status
 | Phase | Topic | Status |
 |---|---|---|
 | 3 | GitOps bootstrap with Argo CD (app-of-apps, self-heal, AppProjects) | Done on kind |
 | 4 | Core platform add-ons: Gateway API (Envoy Gateway), cert-manager (HTTPS) | Done on kind |
-| 4 | Core platform add-ons: External Secrets | Next |
+| 4 | Core platform add-ons: External Secrets (vault namespace) | Done on kind |
 | 5+ | Sample services + CI, policy, observability, progressive delivery, Backstage | Planned |
 
 ## Decisions
