@@ -1,0 +1,66 @@
+# The shop's database: a 2-instance PostgreSQL (1 primary + 1 standby replica)
+# run by the CloudNativePG operator. The password never touches Git: the
+# platform keeps it in secret-vault and ESO copies it here.
+
+# 1) Copy the database login from the platform's safe into this namespace.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: shop-db-app
+  labels:
+    app.kubernetes.io/name: shop-db
+    app.kubernetes.io/part-of: shop
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: vault
+  target:
+    name: shop-db-app                           # the Secret CNPG (and later orders) reads
+    creationPolicy: Owner
+    template:
+      type: kubernetes.io/basic-auth            # the Secret type CNPG expects: keys username + password
+  data:
+    - secretKey: username
+      remoteRef:
+        key: shop-db                            # Secret name in secret-vault
+        property: username
+    - secretKey: password
+      remoteRef:
+        key: shop-db
+        property: password
+---
+# 2) Ask the operator for a database. Wave 1: Argo CD creates it only after
+#    the ExternalSecret above is healthy (the login Secret exists).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: shop-db
+  labels:
+    app.kubernetes.io/name: shop-db
+    app.kubernetes.io/part-of: shop
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  instances: 2                                  # primary + 1 streaming replica; the operator fails over automatically
+  # PostgreSQL 18.4, pinned by digest (the operator's default is 19.0, a brand-new major)
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.4-system-trixie@sha256:42708a75345b7a48fdd9257b071830783a97fd228529196b6313187a7198e185
+  postgresql:
+    synchronous:                                # a commit waits until the replica has it too: no lost orders on failover
+      method: any
+      number: 1
+      dataDurability: preferred                 # if the replica is down, keep accepting writes instead of freezing
+  bootstrap:
+    initdb:
+      database: shop                            # created on first start
+      owner: shop                               # must match "username" in the Secret
+      secret:
+        name: shop-db-app
+  storage:
+    size: 1Gi                                   # kind: local-path volume on the node
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
