@@ -1,0 +1,27 @@
+# CloudNativePG: a Kubernetes operator that runs PostgreSQL for us
+# (creates the pods, does failover, backups, password secrets).
+# Platform installs the operator once; teams then ask for a database
+# with a small "Cluster" object in their own namespace.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cloudnative-pg
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  source:
+    repoURL: https://cloudnative-pg.github.io/charts   # classic Helm repo: no repository Secret needed
+    chart: cloudnative-pg
+    targetRevision: 0.30.0                            # pinned; = operator 1.31.0
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cnpg-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true                          # the CRDs are too big for client-side apply (256 KB annotation limit)
