@@ -12,6 +12,7 @@ spec:
     - docker.io/envoyproxy
     - https://charts.jetstack.io
     - https://charts.external-secrets.io
+    - https://cloudnative-pg.github.io/charts
   destinations:
     - server: https://kubernetes.default.svc
       namespace: "*"
