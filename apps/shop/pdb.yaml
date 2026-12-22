@@ -1,0 +1,28 @@
+# Keep at least 1 pod of each service running during voluntary disruptions
+# (node drains, cluster upgrades). minAvailable 1, not 2: with 2 replicas,
+# minAvailable 2 would block every node drain forever.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: orders
+  labels:
+    app.kubernetes.io/name: orders
+    app.kubernetes.io/part-of: shop
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: orders
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: payments
+  labels:
+    app.kubernetes.io/name: payments
+    app.kubernetes.io/part-of: shop
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: payments
