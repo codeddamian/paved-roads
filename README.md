@@ -217,6 +217,13 @@ Four pods are running with 0 restarts. Through the Gateway over HTTPS (trusting 
 a car for 5000 is **declined** (orders calls payments inside the cluster), and `/payments` from outside returns **404**.
 ![HTTPS orders approved and declined, payments 404](docs/images/shop-https-orders.png)
 
+## Incidents and game days
+Failures injected on purpose, handled like real incidents, with a blameless post-mortem for each.
+
+| Date | What broke | Customer impact | Post-mortem |
+|---|---|---|---|
+| 2026-12-22 | orders released with a non-existent image digest → `ImagePullBackOff` | None: the rolling update kept the old pods serving; rolled back with `git revert` in 18 min | [2026-12-22-orders-bad-image-digest](docs/postmortems/2026-12-22-orders-bad-image-digest.md) |
+
 ## Project status
 | Phase | Topic | Status |
 |---|---|---|
