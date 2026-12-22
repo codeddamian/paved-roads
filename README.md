@@ -7,7 +7,7 @@ Argo CD monitors this repo's `main` branch and keeps the cluster in sync with it
 - `bootstrap/root-app.yaml`: was the only manual step (`kubectl apply`). The root app.
 - `clusters/kind-local/`: what runs on the local kind cluster (one Argo CD Application per file).
 - `clusters/kind-local/projects.yaml`: Argo CD AppProjects `platform` and `tenants` (see [Multi-tenancy](#multi-tenancy-argo-cd-appprojects)).
-- `apps/`: application manifests (e.g. `hello`, which runs non-root with resource limits and probes).
+- `apps/`: application manifests (e.g. `hello`, which runs non-root with resource limits and probes; `shop`, the first real tenant with signed images from CI).
 - `platform/gateway/`: the shared entry point (Gateway API with Envoy Gateway; see [Traffic](#traffic-gateway-api-with-envoy-gateway)).
 - `platform/cert-manager/`: the certificate issuers, our private CA (see [HTTPS](#https-cert-manager-with-a-private-ca)).
 - `platform/secrets/`: the secret vault namespace, ESO's read-only identity and the shared secret store (see [Secrets](#secrets-external-secrets-operator-with-a-vault-namespace)).
@@ -192,13 +192,39 @@ A temporary ExternalSecret in `default` (no tenant label) asks the same store fo
 - ESO moves secrets; it doesn't encrypt them. On kind the copy is a Kubernetes Secret (base64, not encrypted at rest), protected by RBAC only. On EKS: KMS-encrypted Secrets Manager as the source, KMS envelope encryption in etcd, and every read logged in CloudTrail. For the most sensitive apps, the Secrets Store CSI driver keeps values out of etcd entirely.
 - The shared store lets any tenant ask for any key in the safe. Next step: per-team stores or key prefixes enforced with Kyverno (Phase 6), and per-team IAM paths on EKS.
 
+## First real tenant: the shop (orders + payments)
+**Problem:** the platform had only a demo nginx app. Does the paved road work for a real team's own code, from commit to running service?
+**What a team gets:** a `team-shop` namespace inside the `tenants` guard rails, their own images built and signed by CI in
+[paved-roads-services](https://github.com/codeddamian/paved-roads-services), an HTTPS hostname, and safe defaults in every pod.
+
+| Piece | File | Why |
+|---|---|---|
+| Namespace `team-shop` (tenant label) | `clusters/kind-local/tenant-namespaces.yaml` | `team-*` is already allowed by the `tenants` AppProject, so no rule change was needed |
+| Argo CD app `shop` (project `tenants`) | `clusters/kind-local/shop.yaml` | the team can only deploy into its own namespace |
+| orders + payments Deployments and Services | `apps/shop/` | images **pinned by digest** (the exact signed build); 2 replicas; liveness `/healthz`, readiness `/readyz` |
+| Pod lockdown | `apps/shop/*.yaml` | non-root 65532, read-only root filesystem, all capabilities dropped, no privilege escalation, seccomp, no ServiceAccount token, CPU/memory set. Passes the Kubernetes **restricted** Pod Security level |
+| HTTPRoute `shop.localhost` → orders only | `apps/shop/httproute.yaml` | payments stays internal (no route) |
+| HTTPS listener `shop.localhost` | `platform/gateway/gateway.yaml` | cert-manager issues the certificate automatically |
+
+**Flow:** code push → CI (test, Trivy gate, push, SBOM, cosign) → PR here with the new digest → merge → Argo CD syncs → pods pull from GHCR.
+
+### Proof: Argo CD runs the shop
+`shop` is Synced and Healthy at commit `a226b97`: two Deployments, two ReplicaSets, four pods, two Services and the HTTPRoute.
+![Argo CD tree for the shop app](docs/images/shop-argocd.png)
+
+### Proof: ordering over HTTPS, and payments is not exposed
+Four pods are running with 0 restarts. Through the Gateway over HTTPS (trusting only the platform CA): a book for 20 is **approved**,
+a car for 5000 is **declined** (orders calls payments inside the cluster), and `/payments` from outside returns **404**.
+![HTTPS orders approved and declined, payments 404](docs/images/shop-https-orders.png)
+
 ## Project status
 | Phase | Topic | Status |
 |---|---|---|
 | 3 | GitOps bootstrap with Argo CD (app-of-apps, self-heal, AppProjects) | Done on kind |
 | 4 | Core platform add-ons: Gateway API (Envoy Gateway), cert-manager (HTTPS) | Done on kind |
 | 4 | Core platform add-ons: External Secrets (vault namespace) | Done on kind |
-| 5+ | Sample services + CI, policy, observability, progressive delivery, Backstage | Planned |
+| 5 | Sample services (orders, payments), CI with Trivy gate + SBOM + cosign signing, first tenant `shop` | Done on kind (Postgres next) |
+| 6+ | Policy, observability, progressive delivery, Backstage | Planned |
 
 ## Decisions
 See [docs/adr](docs/adr).
