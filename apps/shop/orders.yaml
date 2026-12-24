@@ -33,13 +33,31 @@ spec:
       containers:
         - name: orders
           # Pinned by digest: the exact image CI built, scanned and signed (see paved-roads-services Actions run).
-          image: ghcr.io/codeddamian/orders@sha256:db79cd06ce0714b33b7c209c8acf82d9b338fc0f7897b719b86d5460cae903a5
+          # 5c step 3: orders stores orders in Postgres (paved-roads-services PR #4, commit cb20973).
+          image: ghcr.io/codeddamian/orders@sha256:8006d8eab7c669d11214e1774a5ab245e4842d7f6db71934ed24638c87692997
           ports:
             - name: http
               containerPort: 8000
           env:
             - name: PAYMENTS_URL      # payments' Service name inside the namespace
               value: http://payments
+            # Postgres: standard libpq variables, read by the driver itself (no connection string in code).
+            - name: PGHOST            # CloudNativePG's read-write Service: always points at the current primary
+              value: shop-db-rw
+            - name: PGDATABASE
+              value: shop
+            - name: PGSSLMODE         # CNPG serves TLS; require encryption (verify-full with the CA = later hardening)
+              value: require
+            - name: PGUSER            # from the Secret ESO copies out of the vault (never in Git)
+              valueFrom:
+                secretKeyRef:
+                  name: shop-db-app
+                  key: username
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: shop-db-app
+                  key: password
           resources:
             requests:
               cpu: 25m
@@ -58,9 +76,10 @@ spec:
             periodSeconds: 10
           readinessProbe:         # "can you take traffic?" fails → removed from the Service
             httpGet:
-              path: /readyz
+              path: /readyz       # now runs SELECT 1 against Postgres
               port: http
             periodSeconds: 5
+            timeoutSeconds: 3     # the DB check may take up to 2 s; the 1 s default would flap
 ---
 apiVersion: v1
 kind: Service
