@@ -261,6 +261,55 @@ Result: `sslmode=disable -> ssl=false`, `sslmode=require -> ssl=true`. **The pla
 
 **Lesson:** checks 1 and 2 only showed that our app behaves. Check 3 tried the bad path on purpose, and that is what found the gap.
 
+## Resilience check: the database primary dies while customers are ordering
+**Question:** `shop-db` runs 2 Postgres instances: a primary that takes writes and a replica kept in sync. If the primary suddenly dies in the middle of traffic, do customers see errors, and is any order lost?
+**Why it should survive:**
+- CloudNativePG notices the dead primary and **promotes the replica**.
+- The `shop-db-rw` Service always points at the current primary, so orders follows automatically.
+- orders' connection pool **tests each connection before use** and drops the ones pointing at the dead pod.
+- Replication is **synchronous** (`ANY 1`), so an order is only confirmed (`201`) after both copies have it.
+
+**How it was run (2026-12-24, 18:39 on kind):**
+1. Tab 1 watched the database pods: `kubectl -n team-shop get pods -l cnpg.io/cluster=shop-db -L role -w`.
+2. Tab 2 placed orders over HTTPS non-stop, about 4 per second, logging `time  order#  HTTP code` to a file.
+3. Tab 3 deleted the primary (`shop-db-2` at the time) about 10 seconds into a run:
+   ```bash
+   P=$(kubectl -n team-shop get cluster shop-db -o jsonpath='{.status.currentPrimary}'); kubectl -n team-shop delete pod $P
+   ```
+
+### Proof 1: the primary role moves to the other pod
+`shop-db-2` (primary) goes Terminating, then unhealthy, then Completed. **`shop-db-1` becomes primary**. Kubernetes recreates `shop-db-2`, and it rejoins as a **replica** in about 11 seconds.
+
+![Tab 1: shop-db-1 takes over as primary, shop-db-2 comes back as replica](docs/images/failover-tab1-primary-moves.png)
+
+### Proof 2: customers kept getting `201` through the kill
+From the order log (Tab 2), at the moment the primary was deleted (the new `shop-db-2` pod was created at 18:39:47):
+```
+18:39:45 28 201
+18:39:45 29 201
+18:39:49 30 201   ← ~4 s pause while the replica was promoted: slower, but no error
+18:39:49 31 201
+18:39:50 32 201
+```
+Orders were delayed for about 4 seconds, not refused.
+
+### Proof 3: no failures, and no order lost
+Every order the customer was told succeeded is in the database. Across the whole test, **563 orders returned `201`, 0 failed**, and the new primary holds **exactly 563** of them.
+
+![563 ok, 0 failed; database on the new primary has 563](docs/images/failover-checks-ok-vs-db.png)
+
+### Proof 4: back to full health with a live copy
+The cluster is healthy with 2 of 2 instances, `shop-db-1` is primary, and `shop-db-2` is **streaming** in **quorum** (synchronous) mode again.
+
+![Cluster healthy, primary shop-db-1](docs/images/failover-cluster-healthy.png)
+![shop-db-2 streaming, quorum](docs/images/failover-replication-streaming.png)
+
+
+**limits:**
+- This was a  node-local failure on kind. some other outage can lose a whole machine or availability zone;
+- With `dataDurability: preferred`, if the replica is *also* down, the primary keeps accepting writes on its own rather than stopping. That trades a little safety for availability.
+- The ~4 s pause is fine for this shop. Tighter targets would mean tuning CNPG's failover delay and the app's connect timeouts.
+
 ## Incidents and game days
 Failures injected on purpose, handled like real incidents, with a blameless post-mortem for each.
 
