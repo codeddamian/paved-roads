@@ -217,6 +217,50 @@ Four pods are running with 0 restarts. Through the Gateway over HTTPS (trusting 
 a car for 5000 is **declined** (orders calls payments inside the cluster), and `/payments` from outside returns **404**.
 ![HTTPS orders approved and declined, payments 404](docs/images/shop-https-orders.png)
 
+## Security check: orders ↔ database traffic is encrypted
+**Question:** orders now stores every order in the `shop-db` Postgres cluster (CloudNativePG, 2 instances). Is the data encrypted on its way from the app to the database, or could anyone on the cluster network read it?
+**Setup:** CloudNativePG serves TLS with its own CA. orders connects with `PGSSLMODE=require` (in `apps/shop/orders.yaml`), and its login comes from the `shop-db-app` Secret that External Secrets copies from the vault (never in Git).
+
+Three checks, run on 2026-12-24. (`k` = `kubectl`.)
+
+### Check 1: Postgres reports every orders connection as encrypted
+Postgres records each connection's TLS state in `pg_stat_ssl`. Joining it to `pg_stat_activity` shows only orders' connections:
+```bash
+kubectl -n team-shop exec shop-db-1 -c postgres -- psql -U postgres -d shop -c "SELECT a.application_name, a.client_addr, s.ssl, s.version, s.cipher FROM pg_stat_activity a JOIN pg_stat_ssl s USING (pid) WHERE a.application_name = 'orders';"
+```
+Result: both orders pods are connected with `ssl = t`, **TLS 1.3**, cipher **AES-256-GCM**. (`shop-db-1` was the primary; `kubectl -n team-shop get cluster shop-db` shows the current one.)
+
+![pg_stat_ssl: orders connections use TLS 1.3](docs/images/db-tls-test1-pg-stat-ssl.png)
+
+### Check 2: the app is configured to insist on TLS
+```bash
+kubectl -n team-shop get deploy orders -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}={.value}{"\n"}{end}' | grep PGSSL
+```
+Result: `PGSSLMODE=require`. The driver refuses to talk to the database without encryption.
+
+![orders Deployment: PGSSLMODE=require](docs/images/db-tls-test2-sslmode-require.png)
+
+### Check 3 (negative test): does the server refuse an unencrypted login?
+Same user, same database, once with TLS turned off and once with it required. Postgres answers whether *that* connection is encrypted:
+```bash
+PW=$(kubectl -n team-shop get secret shop-db-app -o jsonpath='{.data.password}' | base64 -d)
+for m in disable require; do
+  kubectl -n team-shop exec shop-db-2 -c postgres -- env PGPASSWORD="$PW" psql "host=shop-db-rw dbname=shop user=shop sslmode=$m" -Atc "select 'sslmode=$m -> ssl=' || ssl from pg_stat_ssl where pid = pg_backend_pid()"
+done
+unset PW
+```
+Result: `sslmode=disable -> ssl=false`, `sslmode=require -> ssl=true`. **The plain-text login was accepted.**
+
+![disable vs require: the server accepts both](docs/images/db-tls-test3-disable-vs-require.png)
+
+**Finding:** the app encrypts, but the server doesn't *enforce* it. CloudNativePG's default login rules (`pg_hba_file_rules`) give normal users `host all all all scram-sha-256`. `host` means "TLS or not", while only `hostssl` means "TLS only". The password is still safe (SCRAM never sends it), but a misconfigured client could send order data in clear text inside the cluster.
+
+**Fix (next PR):**
+- **Server:** add `hostnossl all all all reject` to `spec.postgresql.pg_hba` in `apps/shop/postgres.yaml`. CloudNativePG puts custom rules before its defaults, so plain-text logins are refused. Check 3's `disable` line should then fail, and that failure is the proof.
+- **Client:** `PGSSLMODE=verify-full` with the `shop-db-ca` certificate mounted, so orders also proves it is talking to the real database, not just *a* database.
+
+**Lesson:** checks 1 and 2 only showed that our app behaves. Check 3 tried the bad path on purpose, and that is what found the gap.
+
 ## Incidents and game days
 Failures injected on purpose, handled like real incidents, with a blameless post-mortem for each.
 
