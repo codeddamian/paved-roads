@@ -46,6 +46,10 @@ spec:
   # PostgreSQL 18.4, pinned by digest (the operator's default is 19.0, a brand-new major)
   imageName: ghcr.io/cloudnative-pg/postgresql:18.4-system-trixie@sha256:42708a75345b7a48fdd9257b071830783a97fd228529196b6313187a7198e185
   postgresql:
+    # Refuse any network login that isn't encrypted (README "Security check", finding from check 3).
+    # CloudNativePG puts these rules BEFORE its defaults, so plain-text logins never reach "host … scram-sha-256".
+    pg_hba:
+      - hostnossl all all all reject
     synchronous:                                # a commit waits until the replica has it too: no lost orders on failover
       method: any
       number: 1
