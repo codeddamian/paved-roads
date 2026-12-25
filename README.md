@@ -318,13 +318,26 @@ Failures injected on purpose, handled like real incidents, with a blameless post
 | 2026-12-22 | orders released with a non-existent image digest → `ImagePullBackOff` | None: the rolling update kept the old pods serving; rolled back with `git revert` in 18 min | [2026-12-22-orders-bad-image-digest](docs/postmortems/2026-12-22-orders-bad-image-digest.md) |
 
 ## Project status
+Built and proven on a local kind cluster first, then moved to AWS (Phase 2), so the platform works before it costs money.
+
 | Phase | Topic | Status |
 |---|---|---|
-| 3 | GitOps bootstrap with Argo CD (app-of-apps, self-heal, AppProjects) | Done on kind |
-| 4 | Core platform add-ons: Gateway API (Envoy Gateway), cert-manager (HTTPS) | Done on kind |
-| 4 | Core platform add-ons: External Secrets (vault namespace) | Done on kind |
-| 5 | Sample services (orders, payments), CI with Trivy gate + SBOM + cosign signing, first tenant `shop` | Done on kind (Postgres next) |
-| 6+ | Policy, observability, progressive delivery, Backstage | Planned |
+| 1 | Repos split by owner ([ADR-0002](docs/adr/0002-split-repos-by-owner-and-permission.md)), branch protection, pre-commit (yamllint, kubeconform, gitleaks) | Done |
+| 3 | GitOps with Argo CD: app-of-apps, self-heal, AppProjects for tenants | Done on kind |
+| 4 | Gateway API (Envoy Gateway), HTTPS with cert-manager, External Secrets | Done on kind |
+| 5 | orders + payments, CI (Trivy gate, SBOM, cosign), tenant `shop`, Postgres on CloudNativePG with TLS enforced and a proven failover (0 errors, 0 lost) | Done on kind |
+| 5 | CI opens the release PR (GitHub App), signature check on image changes | Next |
+| Ops | Game day 1 + post-mortem; rollout safety + PodDisruptionBudgets | Done |
+| 2 | Terraform: VPC, EKS, IAM/OIDC (move from kind to AWS) | Planned (next phase) |
+| 6–13 | Policy (Kyverno), observability, canary releases, Crossplane, Backstage, backups/DR, FinOps, DORA | Planned |
 
 ## Decisions
-See [docs/adr](docs/adr).
+Architecture Decision Records in [docs/adr](docs/adr): one page each, written when the decision is made.
+
+| ADR | Decision |
+|---|---|
+| [0002](docs/adr/0002-split-repos-by-owner-and-permission.md) | Split repos by owner and permission |
+| [0003](docs/adr/0003-argo-cd-over-flux.md) | Argo CD over Flux |
+| [0004](docs/adr/0004-gateway-api-with-envoy-gateway.md) | Gateway API with Envoy Gateway, not Ingress |
+| [0005](docs/adr/0005-external-secrets-over-sealed-secrets.md) | External Secrets over Sealed Secrets |
+| [0006](docs/adr/0006-cloudnativepg-for-the-shop-database.md) | CloudNativePG for the shop database |
