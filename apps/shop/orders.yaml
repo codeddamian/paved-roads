@@ -37,7 +37,7 @@ spec:
         - name: orders
           # Pinned by digest: the exact image CI built, scanned and signed (see paved-roads-services Actions run).
           # 5c step 3: orders stores orders in Postgres (paved-roads-services PR #4, commit cb20973).
-          image: ghcr.io/codeddamian/orders@sha256:8006d8eab7c669d11214e1774a5ab245e4842d7f6db71934ed24638c87692997
+          image: ghcr.io/codeddamian/orders@sha256:8006d8fab7c669d11214e1774a5ab245e4842d7f6db71934ed24638c87692997
           ports:
             - name: http
               containerPort: 8000
