@@ -14,6 +14,9 @@ spec:
     rollingUpdate:
       maxSurge: 1          # add at most 1 new pod at a time
       maxUnavailable: 0    # never remove an old pod before a new one is Ready
+  # Mark a stuck rollout as failed after 3 minutes (post-mortem action item 6): Argo CD shows Degraded
+  # and `kubectl rollout status` exits non-zero, instead of waiting the default 10 minutes.
+  progressDeadlineSeconds: 180
   selector:
     matchLabels:
       app.kubernetes.io/name: orders
