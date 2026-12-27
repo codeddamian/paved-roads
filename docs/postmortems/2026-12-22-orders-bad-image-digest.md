@@ -7,7 +7,7 @@
 | Severity | SEV-3: failed release, no customer impact |
 | Duration | 18 min 25 s with a broken release live (13:41:28 → 13:59:53 UTC) |
 | Customer impact | None. Orders kept returning `201` the whole time (client loop, one request every 2 s) |
-| Status | Resolved by rollback (`git revert`). Action items open |
+| Status | Resolved by rollback (`git revert`). Action items 1, 3, 6 done; 2, 4, 5, 7 open |
 
 ## Summary
 A release PR changed the `orders` image to a digest that doesn't exist in GHCR (one character wrong: `db79ce06…` instead of `db79cd06…`).
@@ -87,6 +87,10 @@ All captured live on the kind cluster during and right after the drill.
 
 ![client loop printing 201 for every order](../images/drill1-customer-loop.png)
 
+**8. After the fix: the same mistake can no longer merge (2026-12-27).** A test PR (#26) repeated the drill's one-character digest typo. The required `verify-images` check looked the image up and verified its signature, failed after 13 s ("does not exist or is not signed by our CI"), and GitHub blocked the merge. The PR was closed without merging.
+
+![PR #26: required verify-images check failed, merge blocked](../images/drill1-proof-verify-images-blocked.png)
+
 ## What went well
 - The rolling update and readiness probe contained the failure (zero customer impact).
 - GitOps made the cause obvious (`git log`) and the rollback a normal reviewed change (`git revert`), applied by Argo CD in about 80 s.
@@ -100,12 +104,12 @@ All captured live on the kind cluster during and right after the drill.
 ## Action items
 | # | Action | Type | When |
 |---|---|---|---|
-| 1 | Make the rollout safety explicit: `strategy.rollingUpdate: {maxSurge: 1, maxUnavailable: 0}` + a PodDisruptionBudget for orders and payments | Prevent impact | Next (small PR) |
+| 1 | Make the rollout safety explicit: `strategy.rollingUpdate: {maxSurge: 1, maxUnavailable: 0}` + a PodDisruptionBudget for orders and payments | Prevent impact | ✅ Done 2026-12-22 (PR #14) |
 | 2 | Stop hand-typing digests: CI in `paved-roads-services` opens the release PR with the digest it just pushed and signed | Prevent | Phase 5 (promotion automation) |
-| 3 | Required PR check in `paved-roads`: every `image:` must exist in the registry and pass `cosign verify` for our workflow | Prevent | Phase 5/6 |
+| 3 | Required PR check in `paved-roads`: every `image:` must exist in the registry and pass `cosign verify` for our workflow | Prevent | ✅ Done 2026-12-27 (PR #25, required check; proven by PR #26, see evidence 8) |
 | 4 | Admission policy: Kyverno `verifyImages` rejects pods whose image isn't signed by our CI | Prevent | Phase 6 |
 | 5 | Alerts that page: pods waiting in `ErrImagePull`/`ImagePullBackOff` > 5 min; Deployment `Progressing=False` (`ProgressDeadlineExceeded`); Argo CD Notifications when an app turns **Degraded** | Detect | Phase 7 |
-| 6 | Lower `progressDeadlineSeconds` to 180 s so a stuck rollout is flagged in 3 min instead of 10 | Detect | With item 1 |
+| 6 | Lower `progressDeadlineSeconds` to 180 s so a stuck rollout is flagged in 3 min instead of 10 | Detect | ✅ Done 2026-12-27 (PR #25, live on orders + payments) |
 | 7 | GitHub → Argo CD webhook so syncs (and rollbacks) start in seconds instead of up to 3 min | Recover faster | Phase 7/EKS |
 
 Implementation order: **1 → 3 → 2**. Item 1 is the cheapest. Item 3 is a safety net that also checks the PRs item 2 will open. Item 2 needs a new identity.
