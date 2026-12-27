@@ -1,0 +1,53 @@
+# Post-mortem 2026-12-22, action item 3: a PR can't merge if it deploys an image that doesn't exist
+# or isn't ours. Our images must be pinned by digest and signed by paved-roads-services CI (cosign,
+# keyless); other images must at least exist in their registry. No secrets: GHCR images are public.
+name: verify-images
+
+on:
+  pull_request: # no path filter on purpose: a required check must report on every PR
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-images:
+    name: verify-images
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Verify every image under apps/
+        env:
+          IDENTITY: https://github.com/codeddamian/paved-roads-services/.github/workflows/ci.yml@refs/heads/main
+          ISSUER: https://token.actions.githubusercontent.com
+        run: |
+          set -uo pipefail
+          fail=0
+          images=$(grep -rhoE '^\s*image:\s*\S+' apps/ | awk '{print $2}' | sort -u)
+          if [ -z "$images" ]; then echo "::error::no images found under apps/"; exit 1; fi
+          for img in $images; do
+            case "$img" in
+              ghcr.io/codeddamian/*)
+                if [[ "$img" != *@sha256:* ]]; then
+                  echo "::error::$img must be pinned by digest"; fail=1; continue
+                fi
+                if cosign verify "$img" --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" > /dev/null 2>&1; then
+                  echo "ok, exists and signed by our CI: $img"
+                else
+                  echo "::error::$img does not exist or is not signed by our CI"; fail=1
+                fi ;;
+              *)
+                if docker buildx imagetools inspect "$img" > /dev/null 2>&1; then
+                  echo "ok, exists: $img"
+                else
+                  echo "::error::$img not found in its registry"; fail=1
+                fi ;;
+            esac
+          done
+          exit $fail
