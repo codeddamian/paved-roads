@@ -36,7 +36,7 @@ spec:
       containers:
         - name: payments
           # Pinned by digest: the exact image CI built, scanned and signed (see paved-roads-services Actions run).
-          image: ghcr.io/codeddamian/payments@sha256:c48ed79dfcc33defe0c227c0325f0fc335168fce8fb6df912b793cd620672854
+          image: ghcr.io/codeddamian/payments@sha256:b424b037847faec00b46f2aebb8d8d3b8843f6b01c04ad6dd9ebf0a18401e1cf
           ports:
             - name: http
               containerPort: 8001
