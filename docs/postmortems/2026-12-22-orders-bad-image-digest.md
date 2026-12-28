@@ -7,7 +7,7 @@
 | Severity | SEV-3: failed release, no customer impact |
 | Duration | 18 min 25 s with a broken release live (13:41:28 → 13:59:53 UTC) |
 | Customer impact | None. Orders kept returning `201` the whole time (client loop, one request every 2 s) |
-| Status | Resolved by rollback (`git revert`). Action items 1, 3, 6 done; 2, 4, 5, 7 open |
+| Status | Resolved by rollback (`git revert`). Action items 1, 2, 3, 6 done; 4, 5, 7 open |
 
 ## Summary
 A release PR changed the `orders` image to a digest that doesn't exist in GHCR (one character wrong: `db79ce06…` instead of `db79cd06…`).
@@ -91,6 +91,8 @@ All captured live on the kind cluster during and right after the drill.
 
 ![PR #26: required verify-images check failed, merge blocked](../images/drill1-proof-verify-images-blocked.png)
 
+**9. After the fix: digests are no longer typed by hand (2026-12-28).** On every push to `main`, CI in `paved-roads-services` now opens the release PR itself, as the GitHub App `paved-roads-release-bot` (Contents + Pull requests, installed on this repo only, 1-hour tokens). It writes the exact digest it just pushed and signed. The first runs opened #28 (orders) and #29 (payments). Both passed the required `verify-images` check and were merged, and Argo CD rolled out exactly those digests (Git = cluster, 2/2 pods each). Merging the bot's PR is the release approval.
+
 ## What went well
 - The rolling update and readiness probe contained the failure (zero customer impact).
 - GitOps made the cause obvious (`git log`) and the rollback a normal reviewed change (`git revert`), applied by Argo CD in about 80 s.
@@ -105,7 +107,7 @@ All captured live on the kind cluster during and right after the drill.
 | # | Action | Type | When |
 |---|---|---|---|
 | 1 | Make the rollout safety explicit: `strategy.rollingUpdate: {maxSurge: 1, maxUnavailable: 0}` + a PodDisruptionBudget for orders and payments | Prevent impact | ✅ Done 2026-12-22 (PR #14) |
-| 2 | Stop hand-typing digests: CI in `paved-roads-services` opens the release PR with the digest it just pushed and signed | Prevent | Phase 5 (promotion automation) |
+| 2 | Stop hand-typing digests: CI in `paved-roads-services` opens the release PR with the digest it just pushed and signed | Prevent | ✅ Done 2026-12-28 (paved-roads-services PR #5; first bot releases: PRs #28, #29, see evidence 9) |
 | 3 | Required PR check in `paved-roads`: every `image:` must exist in the registry and pass `cosign verify` for our workflow | Prevent | ✅ Done 2026-12-27 (PR #25, required check; proven by PR #26, see evidence 8) |
 | 4 | Admission policy: Kyverno `verifyImages` rejects pods whose image isn't signed by our CI | Prevent | Phase 6 |
 | 5 | Alerts that page: pods waiting in `ErrImagePull`/`ImagePullBackOff` > 5 min; Deployment `Progressing=False` (`ProgressDeadlineExceeded`); Argo CD Notifications when an app turns **Degraded** | Detect | Phase 7 |
