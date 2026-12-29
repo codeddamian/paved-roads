@@ -7,6 +7,8 @@ apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
   name: shop-db-app
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"          # the password slip first, so the database can start in wave 0
   labels:
     app.kubernetes.io/name: shop-db
     app.kubernetes.io/part-of: shop
@@ -40,7 +42,7 @@ metadata:
     app.kubernetes.io/name: shop-db
     app.kubernetes.io/part-of: shop
   annotations:
-    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-wave: "0"   # with orders: each waits for the other to be ready (wave 1 deadlocked a fresh install)
 spec:
   instances: 2                                  # primary + 1 streaming replica; the operator fails over automatically
   # PostgreSQL 18.4, pinned by digest (the operator's default is 19.0, a brand-new major)
