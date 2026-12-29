@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io   # deleting this app also deletes what it created
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/codeddamian/paved-roads.git
+    targetRevision: main                       # follow the main branch
+    path: clusters/eks-dev                     # the EKS list (kind uses clusters/kind-local)
+  destination:
+    server: https://kubernetes.default.svc     # "this same cluster"
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true                              # delete things removed from Git
+      selfHeal: true
