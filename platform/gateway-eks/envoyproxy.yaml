@@ -1,0 +1,16 @@
+# EKS (for now): Envoy gets an internal-only address (ClusterIP). No AWS load balancer is created,
+# so nothing is exposed and nothing costs money. Reach it with `kubectl port-forward`.
+# Later the AWS Load Balancer Controller arrives and only `type` changes (to LoadBalancer).
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: eks-internal
+  namespace: envoy-gateway-system
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyService:
+        type: ClusterIP
+      envoyDeployment:
+        replicas: 1

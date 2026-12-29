@@ -1,0 +1,10 @@
+# First EKS slice: one tenant (hello). team-shop comes with the shop app (needs Postgres storage on EKS).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hello
+  labels:
+    paved-road/tenant: hello
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-options: Prune=false   # never delete a namespace (and everything in it) by accident

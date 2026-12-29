@@ -1,0 +1,20 @@
+# The shared front door, same name as on kind so tenant HTTPRoutes work unchanged.
+# HTTP only for now: HTTPS arrives with real certificates (cert-manager + DNS) on EKS.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: shared
+  namespace: envoy-gateway-system
+spec:
+  gatewayClassName: envoy
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchExpressions:
+              - key: paved-road/tenant # only tenant namespaces may attach routes
+                operator: Exists
