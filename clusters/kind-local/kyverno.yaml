@@ -1,0 +1,33 @@
+# Kyverno: policy engine (admission webhook). Policies themselves come in a separate app (B2), Audit first.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kyverno
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: platform
+  source:
+    repoURL: https://kyverno.github.io/kyverno/   # classic Helm repo: no repository Secret needed
+    chart: kyverno
+    targetRevision: 3.10.0                        # app v1.20.0; pinned
+    helm:
+      valuesObject:
+        config:
+          webhooks:
+            namespaceSelector:                    # never let a policy block the platform's own engines
+              matchExpressions:
+                - key: kubernetes.io/metadata.name
+                  operator: NotIn
+                  values: [kube-system, argocd]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kyverno
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true                      # Kyverno CRDs are larger than the 256 KB client-side limit
