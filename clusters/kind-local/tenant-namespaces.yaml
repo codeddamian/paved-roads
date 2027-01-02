@@ -4,6 +4,9 @@ metadata:
   name: hello
   labels:
     paved-road/tenant: hello
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
     argocd.argoproj.io/sync-options: Prune=false   # never delete a namespace (and everything in it) by accident
@@ -14,6 +17,9 @@ metadata:
   name: team-shop
   labels:
     paved-road/tenant: shop
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
     argocd.argoproj.io/sync-options: Prune=false   # never delete a namespace (and everything in it) by accident
