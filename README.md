@@ -318,6 +318,16 @@ Every tenant namespace (`hello`, `team-shop`) carries the built-in Kubernetes Po
 
 ![Server-side dry run: no warnings for existing pods](docs/images/psa-dry-run-no-violations.png)
 
+### Proof: a root nginx pod is refused at the door
+After the merge, Argo CD applied the labels (about 2 minutes later, no manual refresh). A plain `nginx` pod, which runs as root with no hardening, was then submitted to `hello`. The API server answered `Forbidden` and listed every rule it broke: privilege escalation allowed, capabilities not dropped, not non-root, no seccomp profile.
+
+![A root nginx pod is forbidden by PodSecurity restricted](docs/images/psa-root-pod-refused.png)
+
+### Proof: the platform's own apps still run
+`hello` was restarted, so its pods went through the new check: all 3 new pods were admitted and the rollout finished. Every Deployment in the cluster is at full strength, including `orders` and `payments` in `team-shop`.
+
+![hello rolled out and every Deployment is ready](docs/images/psa-apps-still-healthy.png)
+
 ## Incidents and game days
 Failures injected on purpose, handled like real incidents, with a blameless post-mortem for each.
 
