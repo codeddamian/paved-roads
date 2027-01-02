@@ -310,6 +310,14 @@ The cluster is healthy with 2 of 2 instances, `shop-db-1` is primary, and `shop-
 - With `dataDurability: preferred`, if the replica is *also* down, the primary keeps accepting writes on its own rather than stopping. That trades a little safety for availability.
 - The ~4 s pause is fine for this shop. Tighter targets would mean tuning CNPG's failover delay and the app's connect timeouts.
 
+## Pod Security: tenant namespaces only accept hardened pods
+Every tenant namespace (`hello`, `team-shop`) carries the built-in Kubernetes Pod Security Admission labels at the strictest level, `restricted` (`enforce`, `warn` and `audit`). The API server now refuses any new pod in those namespaces that tries to run as root, run privileged, escalate privileges, keep extra Linux capabilities or skip the seccomp profile, so a compromised or careless workload can't take over its node. The labels live in Git (`clusters/*/tenant-namespaces.yaml`) and Argo CD applies them, on kind and on EKS. Before turning enforcement on, a server-side dry run checked every pod already running in those namespaces, Postgres included: zero violations, because the apps were already built non-root with all capabilities dropped.
+
+### Proof: labels added, and the dry run finds no violating pods
+![Pod Security labels added to both tenant files](docs/images/psa-labels-added.png)
+
+![Server-side dry run: no warnings for existing pods](docs/images/psa-dry-run-no-violations.png)
+
 ## Incidents and game days
 Failures injected on purpose, handled like real incidents, with a blameless post-mortem for each.
 
@@ -329,6 +337,7 @@ Built and proven on a local kind cluster first, then moved to AWS (Phase 2), so 
 | 5 | CI opens the release PR (GitHub App), signature check on image changes | Next |
 | Ops | Game day 1 + post-mortem; rollout safety + PodDisruptionBudgets | Done |
 | 2 | Terraform: VPC, EKS, IAM/OIDC (move from kind to AWS) | Planned (next phase) |
+| 6 | Pod Security Admission `restricted` on tenant namespaces (0 violations) | Done on kind |
 | 6–13 | Policy (Kyverno), observability, canary releases, Crossplane, Backstage, backups/DR, FinOps, DORA | Planned |
 
 ## Decisions
