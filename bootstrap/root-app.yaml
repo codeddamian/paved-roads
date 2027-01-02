@@ -16,6 +16,21 @@ spec:
   destination:
     server: https://kubernetes.default.svc     # "this same cluster"
     namespace: argocd
+  # Why ignoreDifferences (added 2027-01-02, PR #36):
+  # - Charts with Helm pre-delete hooks (e.g. Kyverno's webhooksCleanup job, which removes its webhooks on uninstall so a
+  #   dead Kyverno can't block the API server) make Argo CD add two finalizers to that child Application itself:
+  #   pre-delete-finalizer.argocd.argoproj.io and pre-delete-finalizer.argocd.argoproj.io/cleanup.
+  # - They are not in Git, so root saw drift (OutOfSync) and self-heal kept removing them while the controller re-added
+  #   them (a slow tug-of-war; the kyverno app was rewritten ~54 times in 30 min).
+  # - Found with `argocd app diff root --core` and `kubectl diff -f clusters/kind-local/kyverno.yaml`.
+  # - Fix: ignore ONLY finalizers starting with pre-delete-finalizer.argocd.argoproj.io. Our own
+  #   resources-finalizer and every other field are still compared. Keep the hook: it is a safety feature.
+  # - root is applied by hand (it does not manage itself): after changing this file, kubectl apply -f it.
+  ignoreDifferences:
+    - group: argoproj.io
+      kind: Application
+      jqPathExpressions:
+        - .metadata.finalizers[] | select(startswith("pre-delete-finalizer.argocd.argoproj.io"))
   syncPolicy:
     automated:
       prune: true                              # delete things removed from Git
